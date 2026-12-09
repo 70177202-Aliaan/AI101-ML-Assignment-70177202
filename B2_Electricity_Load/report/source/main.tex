@@ -1,0 +1,169 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\graphicspath{{../../figures/}{./}}
+
+% Strict 2-page budget controls for IEEEtran
+\linespread{0.93}
+\IEEEaftertitletext{\vspace{-1.1\baselineskip}}
+\setlength{\textfloatsep}{3.5pt plus 1pt minus 1pt}
+\setlength{\floatsep}{3pt plus 1pt minus 1pt}
+\setlength{\intextsep}{3pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{1.5pt}
+\setlength{\belowcaptionskip}{1pt}
+\aboverulesep=0.25ex
+\belowrulesep=0.25ex
+
+\makeatletter
+\def\section{\@startsection{section}{1}{\z@}{0.85ex plus 0.35ex minus 0.15ex}{0.32ex plus 0.15ex}{\normalfont\normalsize\centering\scshape}}
+\def\subsection{\@startsection{subsection}{2}{\z@}{0.65ex plus 0.25ex minus 0.1ex}{0.22ex plus 0.1ex}{\normalfont\normalsize\itshape}}
+\makeatother
+
+\title{\textbf{Task B2: Leakage-Free Short-Term Household Electricity Load Forecasting via Causal Lag and Gradient Boosting Models}}
+
+\author{
+\IEEEauthorblockN{Aliaan Shams (Roll No: 70177202)}
+\IEEEauthorblockA{BS Intelligent Systems --- Section C, Department of Intelligent Systems, The University of Lahore\\
+Course: AI-101 Machine Learning \quad|\quad Repository: \url{https://github.com/Aliaan-70177202/AI101-ML-Assignment-70177202}}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Accurate short-term electricity load forecasting enables demand-response scheduling and peak-shaving in residential smart grids. Aggregating $2{,}075{,}259$ one-minute smart-meter readings from the UCI Household Electric Power Consumption dataset into $34{,}589$ hourly observations (2006--2010), we build a strictly causal forecasting pipeline using $30$ lagged load, lagged auxiliary-sensor, shifted rolling-window, and cyclical calendar features under a chronological $70/15/15$ split. Selected via validation RMSE ($0.5064\text{ kW}$), tuned \texttt{HistGradientBoosting} achieves $0.4414\text{ kW}$ Test RMSE ($0.3004\text{ kW}$ MAE, $R^2 = 0.6043$), outperforming persistence ($0.5752\text{ kW}$) by $23.27\%$ and seasonal-naive baselines by over $40\%$. Multi-horizon rollout ($h \in \{1\text{h}, 6\text{h}, 24\text{h}\}$) and diurnal error diagnostics show peak volatility at 21:00 ($0.6190\text{ kW}$ RMSE) versus overnight stability at 03:00 ($0.2154\text{ kW}$).
+\end{abstract}
+
+\section{Introduction}
+Residential electricity consumption exhibits strong stochastic appliance bursts superimposed on diurnal and weekly behavioral cycles. Unlike cross-sectional regression, time-series forecasting demands strict temporal ordering and causal feature construction so that neither future target values nor contemporaneous electrical measurements leak into predictors \cite{hebrail2012}. In this study, we formulate hourly residential active-power forecasting on the four-year UCI benchmark, comparing three statistical naive baselines against four machine learning regressors across single-step, expanding-window cross-validation, and multi-horizon ($1\text{h}$, $6\text{h}$, $24\text{h}$) regimes.
+
+\section{Problem Statement}
+Given historical smart-meter measurements available strictly up to hour $t - 1$ and known calendar covariates at timestamp $t$, the task is to predict one-step-ahead hourly mean household active power $y_t \in \mathbb{R}_{>0}$ (in $\text{kW}$) via $\hat{y}_t = f(\mathbf{x}_t)$, where $\mathbf{x}_t \in \mathbb{R}^{30}$. Performance is evaluated primarily by \textbf{Root Mean Squared Error (RMSE)} (penalizing peak-load errors), alongside \textbf{Mean Absolute Error (MAE)}, MAPE, and $R^2$, supplemented by direct multi-horizon forecasting for $h \in \{1\text{h}, 6\text{h}, 24\text{h}\}$.
+
+\section{Dataset Used}
+We use the \textit{Individual Household Electric Power Consumption} dataset (UCI ID 235, CC BY 4.0) curated by Hebrail and Berard \cite{hebrail2012} (\url{https://archive.ics.uci.edu/dataset/235}), fetched via \texttt{ucimlrepo}. The raw archive records $2{,}075{,}259$ one-minute measurements from a residence in Sceaux, France (Dec 16, 2006 to Nov 26, 2010), with $25{,}979$ missing minute entries ($1.25\%$). Resampling to $1\text{h}$ means yields $34{,}589$ hourly observations; the $421$ completely missing hours ($1.22\%$) are imputed via causal forward-fill (\texttt{ffill}) without referencing future timestamps.
+
+\section{Dataset Statistics}
+Table~\ref{tab:stats} details summary statistics and autocorrelation across all $34{,}589$ hourly records. Hourly \texttt{Global\_active\_power} averages $1.089 \pm 0.896\text{ kW}$ (median $0.805\text{ kW}$, range $0.124\text{--}6.561\text{ kW}$), exhibiting right-skewed evening demand peaks. Autocorrelation confirms strong short-term persistence at $\text{Lag } 1\text{h}$ ($r = 0.7156$) and pronounced diurnal/weekly periodicity at $\text{Lag } 24\text{h}$ ($0.4373$), $\text{Lag } 48\text{h}$ ($0.4001$), and $\text{Lag } 168\text{h}$ ($0.4561$). Fig.~\ref{fig:eda} illustrates winter heating surges, double-peaked weekday morning/evening demand versus elevated midday weekend usage, and the $168\text{h}$ autocorrelation spectrum.
+
+\begin{table}[t]
+\centering
+\caption{Hourly Smart-Meter Summary Statistics ($N = 34{,}589$, 2006--2010)}
+\label{tab:stats}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Variable (1h Mean)} & \textbf{Mean} & \textbf{SD} & \textbf{Min} & \textbf{Median} & \textbf{Max} \\
+\midrule
+\texttt{Global\_active\_power} (kW) & $1.089$ & $0.896$ & $0.124$ & $0.805$ & $6.561$ \\
+\texttt{Global\_reactive\_power} (kW) & $0.123$ & $0.067$ & $0.000$ & $0.107$ & $0.774$ \\
+\texttt{Voltage} (V) & $240.837$ & $3.006$ & $225.834$ & $240.966$ & $251.902$ \\
+\texttt{Global\_intensity} (A) & $4.616$ & $3.749$ & $0.503$ & $3.430$ & $28.383$ \\
+\texttt{Sub\_metering\_1} (Wh/min) & $1.124$ & $3.537$ & $0.000$ & $0.000$ & $48.367$ \\
+\texttt{Sub\_metering\_2} (Wh/min) & $1.294$ & $4.172$ & $0.000$ & $0.333$ & $46.433$ \\
+\texttt{Sub\_metering\_3} (Wh/min) & $6.421$ & $7.343$ & $0.000$ & $1.650$ & $21.550$ \\
+\midrule
+\multicolumn{6}{l}{\textbf{Target ACF:} $\text{Lag } 1\text{h}=0.7156$, $2\text{h}=0.4693$, $3\text{h}=0.2918$, $24\text{h}=0.4373$, $168\text{h}=0.4561$.} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\columnwidth,height=1.24in,keepaspectratio]{b2_eda.png}
+\caption{EDA: monthly mean load (top-left), 14-day sample window (top-right), weekday vs.\ weekend diurnal curve (bottom-left), and 168h ACF (bottom-right).}
+\label{fig:eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Causal Feature Engineering and Chronological Split}
+Because contemporaneous current ($I_t$) and voltage ($V_t$) trivially determine active power ($P_t \approx V_t I_t$), every sensor predictor is lagged by at least $1\text{h}$. We construct $30$ features: (1) eight autoregressive target lags ($1, 2, 3, 4, 24, 25, 48, 168\text{h}$); (2) seven lagged auxiliary electrical features (\texttt{Global\_intensity}, \texttt{Global\_reactive\_power}, \texttt{Voltage}, \texttt{Sub\_metering\_1}--\texttt{3} at $t-1\text{h}$, plus \texttt{Sub\_metering\_3} at $t-24\text{h}$); (3) eight strictly causal rolling statistics (\texttt{mean} and \texttt{std} over $3\text{h}, 24\text{h}, 168\text{h}$, plus $24\text{h}$ \texttt{min}/\texttt{max}) computed on $y_{t-1}$; and (4) seven known calendar covariates ($\sin/\cos$ encodings of hour, day-of-week, month, and \texttt{is\_weekend}). Dropping the $168\text{h}$ warm-up window leaves $34{,}421$ usable rows, partitioned chronologically ($70/15/15$, no shuffling) into $24{,}094$ train (Dec 2006--Sep 2009), $5{,}163$ validation (Sep 2009--Apr 2010), and $5{,}164$ held-out test hours (Apr 2010--Nov 2010).
+
+\subsection{Baselines, Validation Tuning, and Time-Series CV}
+We benchmark Persistence ($y_{t-1}$), Daily Seasonal ($y_{t-24}$), and Weekly Seasonal ($y_{t-168}$) naive predictors against four ML regressors in scikit-learn \cite{pedregosa2011}: \textbf{Ridge Regression}, \textbf{Random Forest}, \textbf{HistGradientBoosting} \cite{ke2017}, and \textbf{MLP Regressor} (with \texttt{StandardScaler} fitted solely on $X_{\text{train}}$). Hyperparameters are tuned on $X_{\text{val}}$ minimizing RMSE: \textbf{HistGradientBoosting} (\texttt{learning\_rate=0.03}, \texttt{max\_iter=250}, \texttt{max\_leaf\_nodes=63}, \texttt{min\_samples\_leaf=50}, \texttt{l2=0.0}); \textbf{Random Forest} (\texttt{n\_estimators=200}, \texttt{max\_depth=None}, \texttt{max\_features=0.6}, \texttt{min\_samples\_leaf=5}); \textbf{MLP} (\texttt{hidden\_layer\_sizes=(128,64)}, \texttt{alpha=0.1}, \texttt{lr=0.001}); and \textbf{Ridge} ($\alpha = 500.0$). Temporal stability is verified via 5-fold expanding-window \texttt{TimeSeriesSplit} on $X_{\text{train}}$.
+
+\section{Results and Analysis}
+Table~\ref{tab:models} summarizes validation baselines, tuned validation scores, 5-fold Time-Series CV results, and one-time held-out test performance. Table~\ref{tab:ablation} reports direct multi-horizon forecasting ($h \in \{1\text{h}, 6\text{h}, 24\text{h}\}$) and top permutation feature importances, while Fig.~\ref{fig:results} illustrates test forecast trajectories, diurnal error profiles, horizon degradation, and feature rankings.
+
+\begin{table}[t]
+\centering
+\caption{Validation, 5-Fold Time-Series CV, and Held-Out Test Performance}
+\label{tab:models}
+\scriptsize
+\setlength{\tabcolsep}{1.9pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{lccccccc}
+\toprule
+\multirow{2}{*}{\textbf{Model / Baseline}} & \textbf{Base Val} & \textbf{Tuned Val} & \textbf{TS-CV} & \multicolumn{4}{c}{\textbf{Held-Out Test Set ($N = 5{,}164$)}} \\
+\cmidrule(lr){5-8}
+ & \textbf{RMSE} & \textbf{RMSE} & \textbf{RMSE} & \textbf{RMSE} & \textbf{MAE} & \textbf{MAPE} & \textbf{$R^2$} \\
+\midrule
+\textbf{HistGradientBoosting} & $\mathbf{0.5077}$ & $\mathbf{0.5064}$ & $\mathbf{0.5273}$ & $\mathbf{0.4414}$ & $\mathbf{0.3004}$ & $\mathbf{39.41\%}$ & $\mathbf{0.6043}$ \\
+Random Forest & $0.5195$ & $0.5167$ & $0.5379$ & $0.4475$ & $0.3069$ & $41.95\%$ & $0.5932$ \\
+MLP Regressor & $0.5451$ & $0.5381$ & $0.6078$ & $0.4658$ & $0.3231$ & $42.33\%$ & $0.5593$ \\
+Ridge Regression & $0.5739$ & $0.5730$ & $0.5699$ & $0.4851$ & $0.3432$ & $47.05\%$ & $0.5219$ \\
+Persistence Naive ($t-1\text{h}$) & $0.6853$ & --- & --- & $0.5752$ & $0.3724$ & $44.73\%$ & $0.3279$ \\
+Daily Naive ($t-24\text{h}$) & $0.9595$ & --- & --- & $0.7478$ & $0.4959$ & $65.74\%$ & $-0.1360$ \\
+Weekly Naive ($t-168\text{h}$) & $0.9000$ & --- & --- & $0.8017$ & $0.5610$ & $80.51\%$ & $-0.3057$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Multi-Horizon Rollout ($h \in \{1\text{h},6\text{h},24\text{h}\}$) and Top Test Features}
+\label{tab:ablation}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{lcccc|lc}
+\toprule
+\textbf{Horizon} & \textbf{HGB RMSE} & \textbf{HGB $R^2$} & \textbf{Naive RMSE} & \textbf{Gain} & \textbf{Top Feature} & \textbf{$\Delta$RMSE (kW)} \\
+\midrule
+$h = 1\text{h}$ & $0.4414$ & $0.6043$ & $0.5752$ & $+23.27\%$ & \texttt{Global\_intensity\_lag1h} & $+0.3041$ \\
+$h = 6\text{h}$ & $0.5724$ & $0.3346$ & $0.9982$ & $+42.65\%$ & \texttt{load\_lag\_1h} & $+0.0637$ \\
+$h = 24\text{h}$ & $0.5744$ & $0.3312$ & $0.7427$ & $+22.67\%$ & \texttt{Sub\_metering\_3\_lag1h} & $+0.0433$ \\
+\multicolumn{5}{l|}{\textit{Peak Error Hour: 21:00 ($0.6190\text{ kW}$, Load $1.470\text{ kW}$)}} & \texttt{hour\_cos} / \texttt{hour\_sin} & $+0.0278 / 0.0165$ \\
+\multicolumn{5}{l|}{\textit{Lowest Error Hour: 03:00 ($0.2154\text{ kW}$, Load $0.470\text{ kW}$)}} & \texttt{Sub\_metering\_1\_lag1h} & $+0.0142$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\columnwidth,height=1.20in,keepaspectratio]{b2_results.png}
+\caption{Held-out test diagnostics: 10-day forecast trajectory (top-left), diurnal RMSE/MAE by hour (top-right), multi-horizon RMSE (bottom-left), and top-10 permutation importances (bottom-right).}
+\label{fig:results}
+\end{figure}
+
+\textbf{Model Comparison \& Temporal Stability:} Tree-based ensembles outperform linear Ridge and neural MLP across every evaluation stage (Table~\ref{tab:models}) because appliance switching creates sharp threshold non-linearities. Selected strictly via lowest validation RMSE ($0.5064\text{ kW}$), tuned \textbf{HistGradientBoosting} achieves **$0.4414\text{ kW}$ Test RMSE** ($0.3004\text{ kW}$ MAE, $R^2 = 0.6043$), cutting RMSE by **$23.27\%$** versus Persistence ($0.5752\text{ kW}$) and **$40.97\%$** versus Daily Seasonal Naive ($0.7478\text{ kW}$). Notably, 24h and 168h seasonal-naive baselines yield negative test $R^2$ ($-0.1360$ and $-0.3057$) because individual-household appliance spikes rarely recur at the exact same hour across days. In 5-fold expanding-window CV, HistGradientBoosting also exhibits the lowest error and highest stability ($0.5273 \pm 0.0639\text{ kW}$), whereas MLP suffers higher fold variance ($0.6078 \pm 0.1475\text{ kW}$) on early smaller training windows.
+
+\textbf{Diurnal Error, Multi-Horizon Rollout \& Feature Drivers:} Error varies threefold across the day (Fig.~\ref{fig:results}, top-right), peaking during evening cooking/HVAC activity at **21:00** ($\text{RMSE} = 0.6190\text{ kW}$, mean load $1.470\text{ kW}$) and dropping to **$0.2154\text{ kW}$** at **03:00** (mean load $0.470\text{ kW}$). In multi-horizon forecasting (Table~\ref{tab:ablation}), direct HistGradientBoosting maintains $0.5724\text{ kW}$ RMSE at $h = 6\text{h}$ ($42.65\%$ lower than Persistence's $0.9982\text{ kW}$ phase-lag penalty) and $0.5744\text{ kW}$ at $h = 24\text{h}$ ($22.67\%$ gain). Permutation importance confirms that causal $t-1\text{h}$ current (\texttt{Global\_intensity\_lag1h}, $+0.3041\text{ kW}$), lagged load ($+0.0637\text{ kW}$), water-heater/AC sub-metering (\texttt{Sub\_metering\_3\_lag1h}, $+0.0433\text{ kW}$), and cyclical hour encodings drive accuracy.
+
+\section{Conclusion}
+Causal feature engineering combined with tuned \texttt{HistGradientBoosting} reduces 1h residential load forecasting RMSE to $0.4414\text{ kW}$ ($23.27\%$ below persistence) and achieves up to $42.65\%$ RMSE reduction at $6\text{h}$ horizons. Incorporating local ambient temperature and occupancy indicators is a promising next step to curb evening peak-hour variance.
+
+\section*{AI Use Disclosure}
+I used Google Gemini (2026) to structure the causal lag/rolling feature pipeline, chronological evaluation split, multi-horizon rollout loop, and 2-page IEEE LaTeX template. Specifically, AI assisted with boilerplate code in \texttt{B2\_notebook.ipynb} and formatting of Sections 1--7. I verified all outputs by executing every cell locally, inspecting all generated plots and metrics, and confirming every result against the UCI dataset. All experiments and analysis were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{hebrail2012}
+G. Hebrail and A. Berard, ``Individual Household Electric Power Consumption,'' UCI Machine Learning Repository, 2012, doi: 10.24432/C58K54.
+\bibitem{pedregosa2011}
+F. Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, Oct. 2011.
+\bibitem{ke2017}
+G. Ke \textit{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol. 30, 2017, pp. 3146--3154.
+\end{thebibliography}
+
+\end{document}
