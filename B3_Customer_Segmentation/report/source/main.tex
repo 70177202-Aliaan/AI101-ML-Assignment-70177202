@@ -1,0 +1,167 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\graphicspath{{../../figures/}{./}}
+
+% Strict 2-page budget controls for IEEEtran
+\linespread{0.93}
+\IEEEaftertitletext{\vspace{-1.1\baselineskip}}
+\setlength{\textfloatsep}{3.5pt plus 1pt minus 1pt}
+\setlength{\floatsep}{3pt plus 1pt minus 1pt}
+\setlength{\intextsep}{3pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{1.5pt}
+\setlength{\belowcaptionskip}{1pt}
+\aboverulesep=0.25ex
+\belowrulesep=0.25ex
+
+\makeatletter
+\def\section{\@startsection{section}{1}{\z@}{0.85ex plus 0.35ex minus 0.15ex}{0.32ex plus 0.15ex}{\normalfont\normalsize\centering\scshape}}
+\def\subsection{\@startsection{subsection}{2}{\z@}{0.65ex plus 0.25ex minus 0.1ex}{0.22ex plus 0.1ex}{\normalfont\normalsize\itshape}}
+\makeatother
+
+\title{\textbf{Task B3: Unsupervised E-Commerce Customer Segmentation via Behavioral RFM and Spectral Clustering}}
+
+\author{
+\IEEEauthorblockN{Aliaan Shams (Roll No: 70177202)}
+\IEEEauthorblockA{BS Intelligent Systems --- Section C, Department of Intelligent Systems, The University of Lahore\\
+Course: AI-101 Machine Learning \quad|\quad Repository: \url{https://github.com/Aliaan-70177202/AI101-ML-Assignment-70177202}}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Actionable customer segmentation in online retail requires capturing purchasing cadence, basket breadth, and order-cancellation friction rather than raw monetary spend alone. From $541{,}909$ international e-commerce invoices in the UCI Online Retail dataset, we construct an eight-dimensional Recency, Frequency, Monetary (RFM), tenure, and cancellation profile across $4{,}338$ unique customers. Ablation confirms that \texttt{log1p} variance stabilization eliminates degenerate $0.05\%$ outlier clusters. Evaluating $k \in \{2,\dots,8\}$ across K-Means, Gaussian Mixture Models (GMM), Agglomerative (Ward), and kNN Spectral Clustering, Spectral Clustering at $k = 3$ achieves the best geometric separation ($\text{Silhouette} = 0.2703$, $\text{Davies-Bouldin} = 1.2176$), while K-Means delivers the highest bootstrap stability ($\text{ARI} = 0.9626 \pm 0.0254$). One-way ANOVA confirms that customer tenure ($F = 2{,}770.62$) and cancellation rate ($F = 1{,}722.37$) separate three distinct personas: a loyal core ($63.39\%$ of buyers generating $92.98\%$ of revenue), high-cancellation one-time buyers ($50.60\%$ cancel rate), and low-friction dormant buyers ($0.17\%$ cancel rate).
+\end{abstract}
+
+\section{Introduction}
+Transactional e-commerce logs exhibit extreme power-law skewness: a small cohort of repeat buyers generates the majority of revenue, while thousands of single-order shoppers differ sharply in product diversity and cancellation behavior \cite{chen2012}. Standard three-variable RFM clustering often collapses onto extreme wholesale outliers or conflates dissatisfied returners with low-friction prospects. In this study, we engineer an eight-feature behavioral representation on the UCI Online Retail benchmark, systematically evaluate skew-mitigation preprocessing, benchmark four unsupervised clustering paradigms with bootstrap Adjusted Rand Index (ARI) stability, and validate segment separability via one-way ANOVA.
+
+\section{Problem Statement}
+Given an unlabeled customer feature matrix $\mathbf{X} \in \mathbb{R}^{N \times 8}$ ($N = 4{,}338$), the goal is to partition customers into $k$ disjoint behavioral segments $C_1, \dots, C_k$ without ground-truth labels. Cluster quality is assessed via internal geometric validity---\textbf{Silhouette Score} (higher is better), \textbf{Calinski-Harabasz Index}, and \textbf{Davies-Bouldin Index} (lower is better)---alongside \textbf{Bootstrap ARI} ($8 \times 80\%$ subsamples) for partition reproducibility and minimum cluster share ($\ge 5\%$) to prevent degenerate singleton clusters.
+
+\section{Dataset Used}
+We use the \textit{Online Retail} dataset (UCI ID 352, CC BY 4.0) donated by Daqing Chen \cite{chen2012} (\url{https://archive.ics.uci.edu/dataset/352}), fetched via \texttt{ucimlrepo}. The raw ledger logs $541{,}909$ line-item transactions between Dec 1, 2010 and Dec 9, 2011 for a UK-based online giftware retailer. Dropping $135{,}080$ rows lacking \texttt{CustomerID} ($24.93\%$), computing per-customer invoice cancellation rates from \texttt{C}-prefixed invoices, and filtering to valid completed purchases ($\text{Quantity} > 0$, $\text{UnitPrice} > 0$) yields $397{,}884$ clean transactions across $4{,}338$ customers ($90.36\%$ United Kingdom).
+
+\section{Dataset Statistics}
+Table~\ref{tab:stats} summarizes the eight engineered customer attributes across all $4{,}338$ buyers. Raw monetary and basket metrics display severe right skewness: \texttt{AvgBasketSize} ($\text{skew} = 47.991$, median $161.75$ vs.\ max $74{,}215$), \texttt{AvgOrderValue} ($41.688$, median $£293.90$ vs.\ max $£84{,}236.25$), \texttt{Monetary} ($19.325$, median $£674.49$ vs.\ max $£280{,}206.02$), and \texttt{Frequency} ($12.067$, median $2.0$ vs.\ max $209$). Fig.~\ref{fig:eda} shows that \texttt{log1p} transformation regularizes spend and frequency into a strong linear scaling regime ($r \approx 0.80$), while PCA on standardized log-features captures $50.20\%$, $70.57\%$, $82.30\%$, and $89.34\%$ cumulative variance across PC1--PC4.
+
+\begin{table}[t]
+\centering
+\caption{Customer Behavioral Feature Statistics ($N = 4{,}338$ Customers)}
+\label{tab:stats}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Feature} & \textbf{Mean} & \textbf{SD} & \textbf{Min} & \textbf{Median} & \textbf{Max} & \textbf{Skew} \\
+\midrule
+\texttt{Recency} (days) & $92.54$ & $100.01$ & $1.00$ & $51.00$ & $374.00$ & $1.246$ \\
+\texttt{Frequency} (orders) & $4.27$ & $7.70$ & $1.00$ & $2.00$ & $209.00$ & $12.067$ \\
+\texttt{Monetary} (GBP) & $2054.27$ & $8989.23$ & $3.75$ & $674.49$ & $280206.02$ & $19.325$ \\
+\texttt{AvgOrderValue} (GBP) & $419.17$ & $1796.54$ & $3.45$ & $293.90$ & $84236.25$ & $41.688$ \\
+\texttt{UniqueProducts} & $61.50$ & $85.37$ & $1.00$ & $35.00$ & $1787.00$ & $6.919$ \\
+\texttt{AvgBasketSize} & $253.48$ & $1312.91$ & $1.00$ & $161.75$ & $74215.00$ & $47.991$ \\
+\texttt{TenureDays} (days) & $131.45$ & $132.04$ & $1.00$ & $93.50$ & $374.00$ & $0.455$ \\
+\texttt{CancelRate} ($0\text{--}1$) & $0.106$ & $0.166$ & $0.00$ & $0.00$ & $0.80$ & $1.404$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\columnwidth,height=1.22in,keepaspectratio]{b3_eda.png}
+\caption{EDA: recency histogram (top-left), log-monetary spend distribution (top-right), log-frequency vs.\ log-spend (bottom-left), and $8\times8$ correlation matrix (bottom-right).}
+\label{fig:eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Preprocessing and Optimal $k$ Selection}
+To compress heavy tails prior to Euclidean and graph-affinity distance calculations, we apply $\tilde{x}_{ij} = \ln(1 + x_{ij})$ followed by \texttt{StandardScaler} z-score normalization, comparing against unlogged \texttt{StandardScaler} in an ablation study. In scikit-learn \cite{pedregosa2011}, we sweep $k \in \{2, \dots, 8\}$ across K-Means (\texttt{n\_init=20}) and full-covariance Gaussian Mixture Models (\texttt{n\_init=5}). While $k = 2$ yields the coarsest binary split ($\text{Silhouette} = 0.2981$), $k = 3$ maximizes K-Means Silhouette ($0.2314$) and Calinski-Harabasz ($1{,}637.82$) among multi-segment solutions ($k \ge 3$), providing granular behavioral separation.
+
+\subsection{Multi-Algorithm Benchmark and Stability Protocol}
+At $k = 3$, we benchmark four distinct clustering paradigms: (1) \textbf{K-Means} (\texttt{k-means++}, \texttt{n\_init=25}), (2) \textbf{Gaussian Mixture Model (GMM)} (full covariance, \texttt{n\_init=10}), (3) \textbf{Agglomerative Clustering} (Ward linkage), and (4) \textbf{Spectral Clustering} ($k$-nearest-neighbor affinity graph, \texttt{n\_neighbors=15}) \cite{vonluxburg2007}. Partition stability is quantified via mean and standard deviation of Adjusted Rand Index (ARI) across eight random $80\%$ customer subsamples, and segment feature drivers are tested via one-way ANOVA $F$-statistics.
+
+\section{Results and Analysis}
+Table~\ref{tab:models} reports cluster selection across $k$, the four-algorithm benchmark with bootstrap ARI stability, and the \texttt{log1p} preprocessing ablation. Table~\ref{tab:personas} details median behavioral profiles, revenue shares, and ANOVA $F$-scores for the $k = 3$ Spectral Clustering solution, illustrated in Fig.~\ref{fig:results}.
+
+\begin{table}[t]
+\centering
+\caption{Cluster Count Sweep, Algorithm Benchmark ($k=3$), and Skew Ablation}
+\label{tab:models}
+\scriptsize
+\setlength{\tabcolsep}{1.9pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Algorithm / Setting ($k=3$)} & \textbf{Silh.} & \textbf{CH Index} & \textbf{DB Index} & \textbf{Boot. ARI} & \textbf{Min Share} \\
+\midrule
+\textbf{Spectral Clustering (kNN)} & $\mathbf{0.2703}$ & $1138.19$ & $\mathbf{1.2176}$ & $0.8844 \pm 0.190$ & $5.42\%$ \\
+\textbf{K-Means (k-means++)} & $0.2314$ & $\mathbf{1637.82}$ & $1.5109$ & $\mathbf{0.9626 \pm 0.025}$ & $\mathbf{27.39\%}$ \\
+Agglomerative (Ward) & $0.1876$ & $1401.87$ & $1.6828$ & $0.4758 \pm 0.104$ & --- \\
+Gaussian Mixture (GMM) & $0.1769$ & $1282.60$ & $1.7800$ & $0.9092 \pm 0.157$ & --- \\
+\midrule
+\textit{Ablation: Raw + StandardScaler} & $0.3226$ & $1559.50$ & $0.9629$ & --- & $0.05\%$ ($n{=}2$) \\
+\textit{$k$-Sweep (KM Silh.):} & \multicolumn{5}{l}{$k{=}2: 0.2981$, $\mathbf{k{=}3: 0.2314}$, $k{=}4: 0.2141$, $k{=}5: 0.2295$, $k{=}8: 0.2148$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Customer Segment Personas ($k=3$ Spectral) and One-Way ANOVA $F$-Test}
+\label{tab:personas}
+\scriptsize
+\setlength{\tabcolsep}{1.8pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{Segment Persona} & \textbf{Cust (\%)} & \textbf{Rev (\%)} & \textbf{Rec.} & \textbf{Freq.} & \textbf{Mon. (£)} & \textbf{Tenure} & \textbf{Cancel} \\
+\midrule
+\textbf{S0: Loyal Core} ($2{,}750$) & $63.39\%$ & $\mathbf{92.98\%}$ & $29\text{d}$ & $4.0$ & $1217.61$ & $214.5\text{d}$ & $12.31\%$ \\
+\textbf{S1: High-Cancel 1x} ($235$) & $5.42\%$ & $1.70\%$ & $178\text{d}$ & $1.0$ & $343.28$ & $1.0\text{d}$ & $\mathbf{50.60\%}$ \\
+\textbf{S2: Low-Friction 1x} ($1{,}353$) & $31.19\%$ & $5.33\%$ & $127\text{d}$ & $1.0$ & $243.55$ & $1.0\text{d}$ & $\mathbf{0.17\%}$ \\
+\midrule
+\multicolumn{8}{l}{\textbf{ANOVA $F$ ($p<10^{-4}$):} \texttt{Tenure} $2770.6$, \texttt{CancelRate} $1722.4$, \texttt{Recency} $675.2$, \texttt{Prods} $302.8$, \texttt{Freq} $241.3$.} \\
+\multicolumn{8}{l}{\textit{Non-significant ($p>0.13$):} \texttt{AvgOrderValue} ($F=2.00, p=0.136$), \texttt{AvgBasketSize} ($F=1.07, p=0.343$).} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\columnwidth,height=1.18in,keepaspectratio]{b3_results.png}
+\caption{Segmentation diagnostics: $k$-selection elbow/silhouette (top-left), 2D PCA projection (top-right), standardized persona z-scores (bottom-left), and customer vs.\ revenue share (bottom-right).}
+\label{fig:results}
+\end{figure}
+
+\textbf{Preprocessing Impact \& Algorithm Comparison:} Without logarithmic compression, K-Means achieves an artificially high Silhouette ($0.3226$) only by isolating two extreme wholesale accounts ($0.046\%$ of customers) into a degenerate cluster, leaving $99.95\%$ of buyers unsegmented (Table~\ref{tab:models}). Applying \texttt{log1p} restores balanced partitions while increasing Calinski-Harabasz density ($1{,}637.82$ vs.\ $1{,}559.50$). Among clustering methods at $k = 3$, graph-based \textbf{Spectral Clustering} captures non-convex manifold structure to achieve the highest Silhouette ($0.2703$) and lowest Davies-Bouldin ($1.2176$), whereas centroid-based \textbf{K-Means} exhibits superior bootstrap stability ($\text{ARI} = 0.9626 \pm 0.0254$) compared to Ward Agglomerative clustering ($0.4758$).
+
+\textbf{Actionable Customer Personas:} One-way ANOVA reveals that lifecycle duration (\texttt{TenureDays}, $F = 2{,}770.62$) and order friction (\texttt{CancelRate}, $F = 1{,}722.37$) differentiate segments far more strongly than basket size ($p = 0.343$). Specifically (Table~\ref{tab:personas}, Fig.~\ref{fig:results}): **S0 (Loyal Multi-Purchase Core)** comprises $63.39\%$ of buyers who order repeatedly (median $4.0$ orders, $57$ unique SKUs, $214.5\text{d}$ tenure) and generate **$92.98\%$ of total revenue**; **S1 (High-Cancellation One-Time Buyers, $5.42\%$)** exhibit a **$50.60\%$ cancellation rate** and $178\text{d}$ recency, signaling fulfillment or product-fit dissatisfaction requiring service recovery; and **S2 (Low-Friction Dormant One-Time Buyers, $31.19\%$)** completed clean single orders ($0.17\%$ cancellation) and represent the prime target for second-purchase reactivation campaigns.
+
+\section{Conclusion}
+Combining \texttt{log1p}-scaled behavioral RFM, tenure, and cancellation features with Spectral and K-Means clustering uncovers three statistically distinct customer archetypes, isolating a $92.98\%$ revenue-generating core and distinguishing dissatisfied returners ($50.60\%$ cancellation) from low-friction single-order prospects. Incorporating product-category embeddings and time-to-second-order survival modeling is a natural next step.
+
+\section*{AI Use Disclosure}
+I used Google Gemini (2026) to structure the customer-level RFM aggregation pipeline, bootstrap ARI stability benchmark, and 2-page IEEE LaTeX template. Specifically, AI assisted with boilerplate code in \texttt{B3\_notebook.ipynb} and formatting of Sections 1--7. I verified all outputs by running every cell locally, inspecting all generated plots and metrics, and confirming every figure against the UCI dataset. All experiments and analysis were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{chen2012}
+D. Chen, S. L. Sain, and K. Guo, ``Data mining for the online retail industry: A case study of RFM model-based customer segmentation using data mining,'' \textit{J. Database Mark. Cust. Strategy Manag.}, vol. 19, no. 3, pp. 197--208, Sep. 2012.
+\bibitem{pedregosa2011}
+F. Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, Oct. 2011.
+\bibitem{vonluxburg2007}
+U. von Luxburg, ``A tutorial on spectral clustering,'' \textit{Stat. Comput.}, vol. 17, no. 4, pp. 395--416, Dec. 2007.
+\end{thebibliography}
+
+\end{document}
