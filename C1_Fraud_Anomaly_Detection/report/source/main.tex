@@ -1,0 +1,172 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\graphicspath{{../../figures/}{./}}
+
+% Strict 2-page budget controls for IEEEtran
+\linespread{0.93}
+\IEEEaftertitletext{\vspace{-1.1\baselineskip}}
+\setlength{\textfloatsep}{3.5pt plus 1pt minus 1pt}
+\setlength{\floatsep}{3pt plus 1pt minus 1pt}
+\setlength{\intextsep}{3pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{1.5pt}
+\setlength{\belowcaptionskip}{1pt}
+\aboverulesep=0.25ex
+\belowrulesep=0.25ex
+
+\makeatletter
+\def\section{\@startsection{section}{1}{\z@}{0.85ex plus 0.35ex minus 0.15ex}{0.32ex plus 0.15ex}{\normalfont\normalsize\centering\scshape}}
+\def\subsection{\@startsection{subsection}{2}{\z@}{0.65ex plus 0.25ex minus 0.1ex}{0.22ex plus 0.1ex}{\normalfont\normalsize\itshape}}
+\makeatother
+
+\title{\textbf{Task C1: Credit Card Fraud and Anomaly Detection Under Extreme Class Imbalance}}
+
+\author{
+\IEEEauthorblockN{Aliaan Shams (Roll No: 70177202)}
+\IEEEauthorblockA{BS Intelligent Systems --- Section C, Department of Intelligent Systems, The University of Lahore\\
+Course: AI-101 Machine Learning \quad|\quad Repository: \url{https://github.com/Aliaan-70177202/AI101-ML-Assignment-70177202}}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Detecting fraudulent payment transactions under severe class skewness requires evaluation protocols anchored in Precision-Recall AUC (PR-AUC) and operational alert economics rather than accuracy or ROC-AUC alone. On the $284{,}807$-transaction ULB Credit Card Fraud benchmark ($492$ frauds, $0.173\%$ positive rate, $577.9{:}1$ imbalance), we compare four unsupervised anomaly detectors against four supervised classifiers under a stratified $70/15/15$ split and leak-free \texttt{RobustScaler} normalization. Among unsupervised methods, \textbf{PCA Reconstruction} achieves $0.5701$ Test PR-AUC ($50.00\%$ recall at $68.52\%$ precision), whereas Isolation Forest yields $0.9435$ ROC-AUC yet only $0.1763$ PR-AUC. Selected via validation PR-AUC ($0.8230$), tuned \textbf{HistGradientBoosting} reaches **$0.8317$ Test PR-AUC** ($0.9611$ ROC-AUC, $91.94\%$ precision, $77.03\%$ recall), catching $57$ of $74$ test frauds with only $5$ false positives across $42{,}648$ legitimate purchases and generating $\$3{,}344.16$ in net financial savings.
+\end{abstract}
+
+\section{Introduction}
+Financial fraud detection operates at the intersection of extreme class rarity, evolving adversarial tactics, and asymmetric operational costs where false alerts burden cardholders while missed frauds incur direct chargeback losses \cite{dalpozzolo2015}. Under a $577.9{:}1$ negative-to-positive ratio, a trivial all-negative classifier achieves $99.827\%$ accuracy, and high ROC-AUC scores can mask excessive false-positive rates \cite{davis2006}. In this study, we systematically compare unsupervised novelty/outlier detectors against supervised classifiers on the European cardholder benchmark, optimize decision thresholds strictly on validation data, and quantify real-world financial savings.
+
+\section{Problem Statement}
+Given a transaction feature vector $\mathbf{x}_i \in \mathbb{R}^{30}$, the objective is to assign an anomaly or fraud probability score $s_i = f(\mathbf{x}_i)$ and binary alert decision $\hat{y}_i = \mathbb{I}[s_i \ge \tau]$ for class $y_i \in \{0, 1\}$, where $\Pr(y_i = 1) = 0.00173$. Because true positives are scarce, models are ranked primarily by \textbf{Area Under the Precision-Recall Curve (PR-AUC / Average Precision)}, complemented by \textbf{ROC-AUC}, \textbf{Precision}, \textbf{Recall}, \textbf{F1-Score}, and net dollar savings under a $\$10$ per-alert investigation cost.
+
+\section{Dataset Used}
+We use the \textit{Credit Card Fraud Detection} dataset (OpenML ID 1597, DbCL v1.0) collected by ULB Machine Learning Group and Worldline \cite{dalpozzolo2015}. The dataset comprises $284{,}807$ European cardholder transactions recorded over two days in September 2013, containing $30$ numeric features: \texttt{Time} (seconds elapsed since first transaction), \texttt{Amount} (USD/EUR transaction value), and $28$ confidentiality-preserving principal components (\texttt{V1}--\texttt{V28}). The archive has zero missing values, $1{,}081$ exact duplicate rows (retained to preserve natural replay patterns), $284{,}315$ legitimate transactions ($99.827\%$), and $492$ confirmed frauds ($0.173\%$).
+
+\section{Dataset Statistics}
+Table~\ref{tab:stats} summarizes transaction amount distributions and the top discriminating PCA components ranked by one-way ANOVA $F$-test. Fraudulent transactions exhibit a higher mean amount ($\$122.21 \pm 256.68$, max $\$2{,}125.87$) than legitimate purchases ($\$88.29 \pm 250.11$), yet a lower median ($\$9.25$ vs.\ $\$22.00$), reflecting small card-testing probes alongside high-value cash-outs. ANOVA confirms massive distributional shifts in \texttt{V17} ($F = 33{,}979.17$, fraud mean $-6.6658$ vs.\ $0.0115$), \texttt{V14} ($F = 28{,}695.55$), \texttt{V12} ($F = 20{,}749.82$), and \texttt{V10} ($F = 14{,}057.98$), illustrated in Fig.~\ref{fig:eda}.
+
+\begin{table}[t]
+\centering
+\caption{Transaction Amount Summary and Top ANOVA Discriminating Features}
+\label{tab:stats}
+\scriptsize
+\setlength{\tabcolsep}{2.3pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Feature / Group} & \textbf{Legit Mean} & \textbf{Fraud Mean} & \textbf{SD / Med.} & \textbf{ANOVA $F$} & \textbf{$p$-value} \\
+\midrule
+\texttt{Amount} (Class 0, $n{=}284{,}315$) & $\$88.29$ & --- & Med $\$22.00$ & --- & --- \\
+\texttt{Amount} (Class 1, $n{=}492$) & --- & $\$122.21$ & Med $\$9.25$ & $14.38$ & $<10^{-3}$ \\
+\midrule
+\texttt{V17} (PCA Component 17) & $+0.0115$ & $-6.6658$ & SD $0.8493$ & $33{,}979.17$ & $<10^{-16}$ \\
+\texttt{V14} (PCA Component 14) & $+0.0121$ & $-6.9717$ & SD $0.9586$ & $28{,}695.55$ & $<10^{-16}$ \\
+\texttt{V12} (PCA Component 12) & $+0.0108$ & $-6.2594$ & SD $0.9992$ & $20{,}749.82$ & $<10^{-16}$ \\
+\texttt{V10} (PCA Component 10) & $+0.0098$ & $-5.6769$ & SD $1.0888$ & $14{,}057.98$ & $<10^{-16}$ \\
+\texttt{V16} (PCA Component 16) & $+0.0072$ & $-4.1399$ & SD $0.8763$ & $11{,}443.35$ & $<10^{-16}$ \\
+\texttt{V3} (PCA Component 3) & $+0.0122$ & $-7.0333$ & SD $1.5163$ & $11{,}014.51$ & $<10^{-16}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\columnwidth,height=1.22in,keepaspectratio]{c1_eda.png}
+\caption{EDA: log-scale $577.9{:}1$ class imbalance (top-left), log-amount KDE (top-right), \texttt{V17} vs.\ \texttt{V14} manifold separation (bottom-left), and top-10 ANOVA $F$-scores (bottom-right).}
+\label{fig:eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Stratified Split and Leak-Free Scaling}
+The dataset is partitioned via stratified sampling (\texttt{random\_state=42}) into $70\%$ train ($199{,}364$ rows, $344$ frauds), $15\%$ validation ($42{,}721$ rows, $74$ frauds), and $15\%$ held-out test ($42{,}722$ rows, $74$ frauds). Because \texttt{Amount} spans $\$0$ to $\$25{,}691.16$, \texttt{RobustScaler} (median/IQR centering) is fitted exclusively on $X_{\text{train}}$ and applied to $X_{\text{val}}$ and $X_{\text{test}}$.
+
+\subsection{Unsupervised Detectors vs. Cost-Sensitive Supervised Models}
+In scikit-learn \cite{pedregosa2011}, we benchmark four unsupervised/novelty detectors trained without class labels (fitted on normal $y=0$ training samples for novelty methods): (1) \textbf{Isolation Forest} (\texttt{n\_estimators=150}) \cite{liu2008}, (2) \textbf{PCA Reconstruction Error} ($12$ principal components, MSE anomaly score), (3) \textbf{RBF One-Class SVM} (\texttt{Nystroem} $250$-component kernel approximation, $\gamma=0.02$), and (4) \textbf{Local Outlier Factor (LOF)} (\texttt{n\_neighbors=35}, \texttt{novelty=True}). Against these, we tune four supervised classifiers on $(X_{\text{train}} \to X_{\text{val}})$ maximizing Validation PR-AUC: \textbf{HistGradientBoosting} (\texttt{lr=0.03}, \texttt{max\_iter=350}, \texttt{max\_leaf\_nodes=31}, \texttt{l2=1.0}), \textbf{Random Forest} (\texttt{class\_weight="balanced\_subsample"}, \texttt{max\_depth=None}), \textbf{MLP Classifier} (\texttt{(128,64)}, $\alpha=0.001$), and \textbf{Logistic Regression} (\texttt{class\_weight="balanced"}, $C=0.01$). Decision thresholds $\tau^*$ are selected strictly on $X_{\text{val}}$ to maximize F1 before single-pass test evaluation.
+
+\section{Results and Analysis}
+Table~\ref{tab:models} compares all eight unsupervised and supervised models across validation and held-out test sets. Table~\ref{tab:cost} quantifies operational financial savings across the $\$8{,}483.36$ total fraud exposure in $X_{\text{test}}$, while Fig.~\ref{fig:results} displays Precision-Recall curves, log-FPR ROC curves, the test confusion matrix, and threshold sensitivity.
+
+\begin{table}[t]
+\centering
+\caption{Validation and Held-Out Test Benchmark (Unsupervised vs. Supervised)}
+\label{tab:models}
+\scriptsize
+\setlength{\tabcolsep}{1.7pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{llcccccc}
+\toprule
+\multirow{2}{*}{\textbf{Paradigm}} & \multirow{2}{*}{\textbf{Model}} & \textbf{Val} & \textbf{Val} & \multicolumn{4}{c}{\textbf{Held-Out Test Set ($N = 42{,}722$, $74$ Frauds)}} \\
+\cmidrule(lr){5-8}
+ & & \textbf{PR-AUC} & \textbf{F1*} & \textbf{PR-AUC} & \textbf{ROC-AUC} & \textbf{Prec / Rec} & \textbf{F1} \\
+\midrule
+Sup. & \textbf{HistGradientBoosting} & $\mathbf{0.8230}$ & $\mathbf{0.8444}$ & $\mathbf{0.8317}$ & $0.9611$ & $0.919 / 0.770$ & $0.8382$ \\
+Sup. & MLP Classifier & $0.7785$ & $0.7801$ & $0.8235$ & $0.9498$ & $0.853 / 0.784$ & $0.8169$ \\
+Sup. & Random Forest (Bal.) & $0.8153$ & $0.8397$ & $0.8106$ & $0.9240$ & $\mathbf{0.967 / 0.784}$ & $\mathbf{0.8657}$ \\
+Sup. & Logistic Reg. (Bal.) & $0.6457$ & $0.7746$ & $0.7796$ & $\mathbf{0.9684}$ & $0.946 / 0.716$ & $0.8154$ \\
+\midrule
+Unsup. & \textbf{PCA Reconstruction} & $\mathbf{0.5119}$ & $\mathbf{0.5674}$ & $\mathbf{0.5701}$ & $0.9287$ & $\mathbf{0.685 / 0.500}$ & $\mathbf{0.5781}$ \\
+Unsup. & Local Outlier Factor & $0.4144$ & $0.5600$ & $0.5174$ & $0.9283$ & $0.583 / 0.568$ & $0.5753$ \\
+Unsup. & Isolation Forest & $0.1395$ & $0.2707$ & $0.1763$ & $0.9435$ & $0.278 / 0.203$ & $0.2344$ \\
+Unsup. & RBF One-Class SVM & $0.0793$ & $0.2051$ & $0.0741$ & $0.9372$ & $0.153 / 0.203$ & $0.1744$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Operational Financial Cost-Benefit Analysis on Test Set ($\$10$/Alert)}
+\label{tab:cost}
+\scriptsize
+\setlength{\tabcolsep}{1.8pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Detection Policy} & \textbf{Alerts} & \textbf{Caught} & \textbf{Saved (\$)} & \textbf{Missed (\$)} & \textbf{Fee (\$)} & \textbf{Net Savings} \\
+\midrule
+No Detection (Baseline) & $0$ & $0/74$ & $\$0.00$ & $\$8{,}483.36$ & $\$0$ & $\$0.00$ \\
+Best Unsup. (PCA Recon.) & $54$ & $37/74$ & $\$3{,}156.42$ & $\$5{,}326.94$ & $\$540$ & $\$2{,}616.42$ \\
+HGB (Default $\tau{=}0.50$) & $61$ & $\mathbf{57/74}$ & $\mathbf{\$3{,}964.16}$ & $\mathbf{\$4{,}519.20}$ & $\$610$ & $\mathbf{\$3{,}354.16}$ \\
+\textbf{HGB (Val-Opt $\tau{=}0.385$)} & $62$ & $\mathbf{57/74}$ & $\mathbf{\$3{,}964.16}$ & $\mathbf{\$4{,}519.20}$ & $\$620$ & $\mathbf{\$3{,}344.16}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\columnwidth,height=1.18in,keepaspectratio]{c1_results.png}
+\caption{Held-out test results: Precision-Recall curves (top-left), log-FPR ROC curves (top-right), \texttt{HistGradientBoosting} confusion matrix at $\tau^*=0.3855$ (bottom-left), and validation threshold optimization (bottom-right).}
+\label{fig:results}
+\end{figure}
+
+\textbf{Why PR-AUC Matters Under Extreme Skew:} Table~\ref{tab:models} demonstrates the pitfall of ROC-AUC on imbalanced data: \textbf{Isolation Forest} attains $0.9435$ Test ROC-AUC yet only $0.1763$ Test PR-AUC ($27.78\%$ precision), because even a $0.5\%$ false-positive rate across $42{,}648$ legitimate transactions generates over $200$ false alarms. In contrast, linear subspace projection via \textbf{PCA Reconstruction} leverages strong linear correlations among \texttt{V1}--\texttt{V28} to reach $0.5701$ Test PR-AUC ($68.52\%$ precision, $50.00\%$ recall) without using a single fraud label.
+
+\textbf{Supervised Gains \& Financial Impact:} Incorporating label supervision boosts Test PR-AUC by $+0.2616$ over the best unsupervised detector. Selected strictly via validation PR-AUC ($0.8230$), \textbf{HistGradientBoosting} achieves **$0.8317$ Test PR-AUC** and $0.8382$ F1 at $\tau^* = 0.3855$, correctly flagging $57$ of $74$ frauds ($77.03\%$ recall) with just $5$ false positives across $42{,}648$ legitimate transactions ($91.94\%$ precision, $\text{TN}=42{,}643, \text{FP}=5, \text{FN}=17, \text{TP}=57$). Economically (Table~\ref{tab:cost}), HistGradientBoosting recovers $\$3{,}964.16$ of the $\$8{,}483.36$ test fraud exposure for $\$620$ in alert review fees, yielding **$\$3{,}344.16$ net savings** ($+27.8\%$ over PCA Reconstruction's $\$2{,}616.42$).
+
+\section{Conclusion}
+Under a $577.9{:}1$ class imbalance, PCA Reconstruction provides strong zero-label anomaly detection ($0.5701$ PR-AUC), while tuned \texttt{HistGradientBoosting} delivers $0.8317$ Test PR-AUC, $91.94\%$ precision, and $\$3{,}344.16$ in net operational savings. Incorporating amount-weighted sample loss and cardholder velocity aggregations is a direct next step to capture remaining high-value false negatives.
+
+\section*{AI Use Disclosure}
+I used Google Gemini (2026) to structure the unsupervised vs.\ supervised evaluation pipeline, validation threshold sweep, financial cost-benefit table, and 2-page IEEE LaTeX template. Specifically, AI assisted with boilerplate code in \texttt{C1\_notebook.ipynb} and formatting of Sections 1--7. I verified all outputs by running every cell locally, inspecting all generated plots and metrics, and confirming every result against the ULB dataset. All experiments and analysis were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{dalpozzolo2015}
+A. Dal Pozzolo, O. Caelen, R. A. Johnson, and G. Bontempi, ``Calibrating probability with undersampling for unbalanced classification,'' in \textit{Proc. IEEE Symp. Ser. Comput. Intell. (SSCI)}, Dec. 2015, pp. 159--166.
+\bibitem{davis2006}
+J. Davis and M. Goadrich, ``The relationship between Precision-Recall and ROC curves,'' in \textit{Proc. 23rd Int. Conf. Mach. Learn. (ICML)}, 2006, pp. 233--240.
+\bibitem{pedregosa2011}
+F. Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, Oct. 2011.
+\bibitem{liu2008}
+F. T. Liu, K. M. Ting, and Z.-H. Zhou, ``Isolation forest,'' in \textit{Proc. 8th IEEE Int. Conf. Data Mining (ICDM)}, Dec. 2008, pp. 413--422.
+\end{thebibliography}
+
+\end{document}
